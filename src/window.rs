@@ -228,6 +228,8 @@ pub struct Window {
     /// Copy of `fullscreen` on [Options]. Note that this is meaningless when
     /// [Self::rotatable_fullscreen] returns [true].
     fullscreen: bool,
+    window_size: Option<(u32, u32)>,
+    windowed_size: (u32, u32),
     scale_hack: NonZeroU32,
     internal_gl_ins: Option<Box<dyn GLESContext>>,
     splash_image: Option<Image>,
@@ -252,9 +254,9 @@ pub struct Window {
 impl Window {
     /// Returns [true] if touchHLE is running on a device where we should always
     /// display fullscreen, but SDL2 will let us control the orientation, i.e.
-    /// Android devices.
+    /// Android and iOS devices.
     pub fn rotatable_fullscreen() -> bool {
-        env::consts::OS == "android"
+        env::consts::OS == "android" || env::consts::OS == "ios"
     }
     pub fn new(
         title: &str,
@@ -272,15 +274,17 @@ impl Window {
         // remove this (https://github.com/touchHLE/touchHLE/issues/85).
         sdl2::hint::set("SDL_JOYSTICK_HIDAPI", "0");
 
-        if env::consts::OS == "android" {
+        if env::consts::OS == "android" || env::consts::OS == "ios" {
             // It's important to set context version BEFORE window creation
             // ref. https://wiki.libsdl.org/SDL2/SDL_GLattr
             let attr = video_ctx.gl_attr();
             attr.set_context_version(1, 1);
             attr.set_context_profile(sdl2::video::GLProfile::GLES);
 
-            // Disable blocking of event loop when app is paused.
-            sdl2::hint::set("SDL_ANDROID_BLOCK_ON_PAUSE", "0");
+            if env::consts::OS == "android" {
+                // Disable blocking of event loop when app is paused.
+                sdl2::hint::set("SDL_ANDROID_BLOCK_ON_PAUSE", "0");
+            }
         }
 
         // Separate mouse and touch events
@@ -297,6 +301,10 @@ impl Window {
         let device_family = options.device_family.unwrap_or(DeviceFamily::iPhone);
         let device_orientation = options.initial_orientation;
         let fullscreen = options.fullscreen;
+        let windowed_size = options
+            .window_size
+            .map(|sz| rotate_fullscreen_size(device_orientation, sz))
+            .unwrap_or_else(|| size_for_orientation(device_family, device_orientation, scale_hack));
 
         let mut window = if Self::rotatable_fullscreen() {
             // Without this, SDL will force fullscreen mode to be portrait.
@@ -320,10 +328,10 @@ impl Window {
                 .unwrap();
             window
         } else {
-            let (width, height) =
-                size_for_orientation(device_family, device_orientation, scale_hack);
+            let (width, height) = windowed_size;
             let window = video_ctx
                 .window(title, width, height)
+                .resizable()
                 .position_centered()
                 .opengl()
                 .build()
@@ -331,7 +339,7 @@ impl Window {
             window
         };
 
-        if env::consts::OS == "android" {
+        if env::consts::OS == "android" || env::consts::OS == "ios" {
             // Sanity check
             let gl_attr = video_ctx.gl_attr();
             debug_assert_eq!(gl_attr.context_profile(), sdl2::video::GLProfile::GLES);
@@ -377,6 +385,8 @@ impl Window {
             #[cfg(target_os = "macos")]
             viewport_y_offset: 0,
             fullscreen,
+            window_size: options.window_size,
+            windowed_size,
             scale_hack,
             internal_gl_ins: None,
             splash_image: launch_image,
@@ -815,6 +825,17 @@ impl Window {
                         _ => unreachable!(),
                     }
                 }
+                E::Window {
+                    win_event: sdl2::event::WindowEvent::Resized(w, h),
+                    ..
+                } => {
+                    if !self.fullscreen && !Self::rotatable_fullscreen() && w > 0 && h > 0 {
+                        let new_size = (w as u32, h as u32);
+                        self.windowed_size = new_size;
+                        self.window_size = Some(new_size);
+                    }
+                    continue;
+                }
                 E::KeyDown {
                     keycode: Some(sdl2::keyboard::Keycode::F12),
                     ..
@@ -825,6 +846,55 @@ impl Window {
                     Event::EnterDebugger
                 }
                 E::KeyDown {
+                    keycode: Some(sdl2::keyboard::Keycode::F11),
+                    ..
+                } if !Self::rotatable_fullscreen() => {
+                    self.toggle_fullscreen();
+                    continue;
+                }
+                E::KeyDown {
+                    keycode: Some(sdl2::keyboard::Keycode::F1),
+                    ..
+                } if !Self::rotatable_fullscreen() => {
+                    self.set_preset_window_size(480, 320);
+                    continue;
+                }
+                E::KeyDown {
+                    keycode: Some(sdl2::keyboard::Keycode::F2),
+                    ..
+                } if !Self::rotatable_fullscreen() => {
+                    self.set_preset_window_size(960, 640);
+                    continue;
+                }
+                E::KeyDown {
+                    keycode: Some(sdl2::keyboard::Keycode::F3),
+                    ..
+                } if !Self::rotatable_fullscreen() => {
+                    self.set_preset_window_size(1280, 720);
+                    continue;
+                }
+                E::KeyDown {
+                    keycode: Some(sdl2::keyboard::Keycode::F4),
+                    ..
+                } if !Self::rotatable_fullscreen() => {
+                    self.set_preset_window_size(1440, 960);
+                    continue;
+                }
+                E::KeyDown {
+                    keycode: Some(sdl2::keyboard::Keycode::F5),
+                    ..
+                } if !Self::rotatable_fullscreen() => {
+                    self.set_preset_window_size(1600, 900);
+                    continue;
+                }
+                E::KeyDown {
+                    keycode: Some(sdl2::keyboard::Keycode::F6),
+                    ..
+                } if !Self::rotatable_fullscreen() => {
+                    self.set_preset_window_size(1920, 1080);
+                    continue;
+                }
+                E::KeyDown {
                     keycode: Some(sdl2::keyboard::Keycode::Backspace),
                     ..
                 } => {
@@ -833,8 +903,16 @@ impl Window {
                 }
                 E::KeyDown {
                     keycode: Some(sdl2::keyboard::Keycode::Return),
+                    keymod,
                     ..
                 } => {
+                    if !Self::rotatable_fullscreen()
+                        && keymod
+                            .intersects(sdl2::keyboard::Mod::LALTMOD | sdl2::keyboard::Mod::RALTMOD)
+                    {
+                        self.toggle_fullscreen();
+                        continue;
+                    }
                     log_dbg!("SDL TextInput Return");
                     Event::TextInput(TextInputEvent::Return)
                 }
@@ -1281,12 +1359,12 @@ impl Window {
         }
 
         if !self.fullscreen && !Self::rotatable_fullscreen() {
-            let (width, height) = if Self::rotatable_fullscreen() {
-                set_sdl2_orientation(new_orientation);
-                rotate_fullscreen_size(new_orientation, self.window.size())
+            let (width, height) = if let Some(sz) = self.window_size {
+                rotate_fullscreen_size(new_orientation, sz)
             } else {
                 size_for_orientation(self.device_family, new_orientation, self.scale_hack)
             };
+            self.windowed_size = (width, height);
 
             // macOS quirk: when resizing the window, the new framebuffer's size
             // is apparently max(new_size, old_size) in each dimension, but the
@@ -1303,27 +1381,32 @@ impl Window {
             }
 
             self.window.set_size(width, height).unwrap();
+            self.window.set_position(
+                sdl2::video::WindowPos::Centered,
+                sdl2::video::WindowPos::Centered,
+            );
         }
 
         if Self::rotatable_fullscreen() {
             set_sdl2_orientation(new_orientation);
-            // Hack: from reading SDL2's source code, it seems that SDL2 will
-            // only re-do the orientation when changing whether a window is
-            // "resizeable" (can be rotated). You can't set the resizeable state
-            // on a fullscreen window, so it must be temporarily stop being
-            // fulscreen.
-            // Apparently, doing this does result in resizing the window.
-            self.window
-                .set_fullscreen(sdl2::video::FullscreenType::Off)
-                .unwrap();
-            unsafe {
-                let window_raw = self.window.raw();
-                sdl2_sys::SDL_SetWindowResizable(window_raw, sdl2_sys::SDL_bool::SDL_FALSE);
-                sdl2_sys::SDL_SetWindowResizable(window_raw, sdl2_sys::SDL_bool::SDL_TRUE);
+            if env::consts::OS == "android" {
+                // Hack: from reading SDL2's source code, it seems that SDL2 will
+                // only re-do the orientation when changing whether a window is
+                // "resizeable" (can be rotated). You can't set the resizeable state
+                // on a fullscreen window, so it must temporarily stop being
+                // fullscreen.
+                self.window
+                    .set_fullscreen(sdl2::video::FullscreenType::Off)
+                    .unwrap();
+                unsafe {
+                    let window_raw = self.window.raw();
+                    sdl2_sys::SDL_SetWindowResizable(window_raw, sdl2_sys::SDL_bool::SDL_FALSE);
+                    sdl2_sys::SDL_SetWindowResizable(window_raw, sdl2_sys::SDL_bool::SDL_TRUE);
+                }
+                self.window
+                    .set_fullscreen(sdl2::video::FullscreenType::True)
+                    .unwrap();
             }
-            self.window
-                .set_fullscreen(sdl2::video::FullscreenType::True)
-                .unwrap();
         }
 
         self.device_orientation = new_orientation;
@@ -1359,14 +1442,60 @@ impl Window {
     ///
     /// The aspect ratio of this region always reflects the guest app's view of
     /// the world, but the scale and orientation might not.
+    pub fn toggle_fullscreen(&mut self) {
+        if Self::rotatable_fullscreen() {
+            return;
+        }
+        if self.fullscreen {
+            self.window
+                .set_fullscreen(sdl2::video::FullscreenType::Off)
+                .unwrap();
+            self.fullscreen = false;
+            let (w, h) = self.windowed_size;
+            self.window.set_size(w, h).unwrap();
+            self.window.set_position(
+                sdl2::video::WindowPos::Centered,
+                sdl2::video::WindowPos::Centered,
+            );
+            log!("Windowed mode ({}x{})", w, h);
+        } else {
+            self.windowed_size = self.window.size();
+            self.window
+                .set_fullscreen(sdl2::video::FullscreenType::Desktop)
+                .unwrap();
+            self.fullscreen = true;
+            log!("Fullscreen mode");
+        }
+    }
+
+    pub fn set_preset_window_size(&mut self, w: u32, h: u32) {
+        if Self::rotatable_fullscreen() {
+            return;
+        }
+        if self.fullscreen {
+            self.window
+                .set_fullscreen(sdl2::video::FullscreenType::Off)
+                .unwrap();
+            self.fullscreen = false;
+        }
+        let (target_w, target_h) = rotate_fullscreen_size(self.device_orientation, (w, h));
+        self.window_size = Some((target_w, target_h));
+        self.windowed_size = (target_w, target_h);
+        self.window.set_size(target_w, target_h).unwrap();
+        self.window.set_position(
+            sdl2::video::WindowPos::Centered,
+            sdl2::video::WindowPos::Centered,
+        );
+        log!("Window resized to {}x{}", target_w, target_h);
+    }
+
     pub fn viewport(&self) -> (u32, u32, u32, u32) {
         let (app_width, app_height) =
             size_for_orientation(self.device_family, self.device_orientation, self.scale_hack);
-        if !self.fullscreen && !Self::rotatable_fullscreen() {
+        let (screen_width, screen_height) = self.window.drawable_size();
+        if screen_width == 0 || screen_height == 0 {
             return (0, 0, app_width, app_height);
         }
-
-        let (screen_width, screen_height) = self.window.drawable_size();
 
         let app_aspect = app_width as f32 / app_height as f32;
         let screen_aspect = screen_width as f32 / screen_height as f32;

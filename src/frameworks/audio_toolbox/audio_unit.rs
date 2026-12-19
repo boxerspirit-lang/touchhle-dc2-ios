@@ -7,7 +7,7 @@
 //!
 //! [Audio Unit Programming Guide](https://developer.apple.com/library/archive/documentation/MusicAudio/Conceptual/AudioUnitProgrammingGuide/TheAudioUnit/TheAudioUnit.html)
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::audio::openal::al_types::{ALuint, ALvoid};
 use crate::audio::openal::{AL_BUFFERS_PROCESSED, AL_PLAYING, AL_SOURCE_STATE};
@@ -216,7 +216,7 @@ fn AudioOutputUnitStart(env: &mut Environment, ci: AudioUnit) -> OSStatus {
         .get_mut(&ci)
         .unwrap();
     audio_unit_state.al_source = Some(source);
-    audio_unit_state.last_render_time = Some(Instant::now());
+    audio_unit_state.last_render_time = Some(Instant::now() - Duration::from_millis(35));
     audio_unit_state.started = true;
 
     let result = 0; // Success
@@ -240,8 +240,21 @@ fn AudioOutputUnitStop(env: &mut Environment, ci: AudioUnit) -> OSStatus {
         audio_unit_state.last_render_time = None;
 
         if let Some(al_source) = audio_unit_state.al_source {
+            let mut al_buffers = Vec::new();
             unsafe {
+                context.SourceStop(al_source);
+                let mut buffers_processed = 0;
+                context.GetSourcei(al_source, AL_BUFFERS_PROCESSED, &mut buffers_processed);
+                while buffers_processed > 0 {
+                    let mut al_buffer = 0;
+                    context.SourceUnqueueBuffers(al_source, 1, &mut al_buffer);
+                    al_buffers.push(al_buffer);
+                    context.GetSourcei(al_source, AL_BUFFERS_PROCESSED, &mut buffers_processed);
+                }
                 context.DeleteSources(1, &al_source);
+                if !al_buffers.is_empty() {
+                    context.DeleteBuffers(al_buffers.len() as i32, al_buffers.as_ptr());
+                }
                 assert_eq!(context.GetError(), 0);
             }
         }
@@ -328,16 +341,15 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
     }
 
     let now = Instant::now();
-
-    // Calculate number of frames by checking how much time passed since
-    // the last render. Limit to 100ms to prevent delay from adding up
-    // if it's been too long since the last render.
-    // Ace Combat Xi relies on it being 2048 frames (at 48000Hz, 42ms) or under
-    // If it's higher, flawed game logic causes it to call memset in a loop for
-    // every frame over 2048 until it reaches the provided frame number.
-    // TODO: Verify if this behavior is right
-    let elapsed_time = now.duration_since(audio_unit_host_object.last_render_time.unwrap());
-    let number_frames = ((elapsed_time.as_secs_f64() * sample_rate) as u32).min(2048);
+    let max_frames = audio_unit_host_object.maximum_frames_per_slice.clamp(256, 1024);
+    let prev_time = audio_unit_host_object.last_render_time.unwrap();
+    let elapsed_time = now.saturating_duration_since(prev_time);
+    let raw_frames = (elapsed_time.as_secs_f64() * sample_rate) as u32;
+    if raw_frames == 0 {
+        audio_unit_host_object.is_running_handler = false;
+        return;
+    }
+    let number_frames = raw_frames.min(max_frames);
 
     let bytes_per_channel = stream_format.bits_per_channel / 8;
     let actual_bytes_per_frame = stream_format.channels_per_frame * bytes_per_channel;
@@ -465,9 +477,13 @@ pub fn render_audio_unit(env: &mut Environment, audio_unit: AudioUnit) {
         .audio_component_instances
         .get_mut(&audio_unit)
         .unwrap();
-    // Reborrow as mutable to update the last render time
-
-    audio_unit_host_object.last_render_time = Some(now);
+    // Reborrow as mutable to update the last render time accurately without sample drift.
+    let next_time = if raw_frames > max_frames {
+        now
+    } else {
+        prev_time + Duration::from_secs_f64(number_frames as f64 / sample_rate)
+    };
+    audio_unit_host_object.last_render_time = Some(next_time);
     audio_unit_host_object.is_running_handler = false;
 }
 

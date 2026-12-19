@@ -29,6 +29,7 @@ const kAudioSessionProperty_CurrentHardwareOutputVolume: AudioSessionPropertyID 
 const kAudioSessionProperty_PreferredHardwareIOBufferDuration: AudioSessionPropertyID =
     fourcc(b"iobd");
 const kAudioSessionProperty_PreferredHardwareSampleRate: AudioSessionPropertyID = fourcc(b"hwsr");
+const kAudioSessionProperty_AudioInputAvailable: AudioSessionPropertyID = fourcc(b"aiav");
 
 const kAudioSessionCategory_SoloAmbientSound: u32 = fourcc(b"solo");
 const kAudioSessionProperty_CurrentHardwareIOBufferDuration: u32 = fourcc(b"chbd");
@@ -124,6 +125,10 @@ fn AudioSessionGetProperty(
             let value: f32 = state.current_hardware_io_buffer_duration;
             env.mem.write(out_data.cast(), value);
         }
+        kAudioSessionProperty_AudioInputAvailable => {
+            let value: u32 = 0; // no audio input available
+            env.mem.write(out_data.cast(), value);
+        }
         _ => unreachable!(),
     }
 
@@ -156,7 +161,27 @@ fn AudioSessionSetProperty(
         log!("Warning: AudioSessionSetProperty() failed");
         return kAudioSessionBadPropertySizeError;
     }
-    if in_ID == kAudioSessionProperty_PreferredHardwareSampleRate {
+    if in_ID == kAudioSessionProperty_AudioCategory {
+        let category = env.mem.read(in_data.cast::<u32>());
+        env.framework_state
+            .audio_toolbox
+            .audio_session
+            .audio_session_category = category;
+        log!(
+            "AudioSessionSetProperty audio_session_category {}",
+            debug_fourcc(category)
+        );
+    } else if in_ID == kAudioSessionProperty_PreferredHardwareIOBufferDuration {
+        let duration = env.mem.read(in_data.cast::<f32>());
+        env.framework_state
+            .audio_toolbox
+            .audio_session
+            .current_hardware_io_buffer_duration = duration;
+        log!(
+            "AudioSessionSetProperty current_hardware_io_buffer_duration {}",
+            duration
+        );
+    } else if in_ID == kAudioSessionProperty_PreferredHardwareSampleRate {
         env.framework_state
             .audio_toolbox
             .audio_session
@@ -230,6 +255,7 @@ fn get_audio_session_property_size(in_ID: AudioSessionPropertyID) -> GuestUSize 
         kAudioSessionProperty_CurrentHardwareOutputNumberChannels => guest_size_of::<u32>(),
         kAudioSessionProperty_CurrentHardwareOutputVolume => guest_size_of::<f32>(),
         kAudioSessionProperty_CurrentHardwareIOBufferDuration => guest_size_of::<f32>(),
+        kAudioSessionProperty_AudioInputAvailable => guest_size_of::<u32>(),
         _ => unimplemented!("Unimplemented property ID: {}", debug_fourcc(in_ID)),
     }
 }

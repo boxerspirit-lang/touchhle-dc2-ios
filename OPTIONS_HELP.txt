@@ -8,6 +8,15 @@ View options:
         in use, the result may be a bit blurry. An internal resolution larger
         than your screen's is possible, in which case the output is downscaled.
 
+        Desktop hotkeys while running:
+          F1..F6: Resize window (480x320, 960x640, 1280x720, 1440x960, 1600x900, 1920x1080)
+          F11 / Alt+Enter: Toggle fullscreen
+          You can also drag any window border/corner or maximize the window.
+
+    --window-size=WxH
+        Set an explicit window size in pixels (e.g. --window-size=1280x720).
+        The app's output scales cleanly with aspect ratio preserved.
+
     --upside-down
     --landscape-left
     --landscape-right

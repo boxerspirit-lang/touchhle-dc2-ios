@@ -5,6 +5,9 @@
  */
 #include <cstdint>
 #include <cstdio>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 #include "dynarmic/interface/A32/a32.h"
 #include "dynarmic/interface/A32/config.h"
@@ -226,31 +229,38 @@ class DynarmicWrapper {
       page_table;
 
 public:
-  DynarmicWrapper(void *direct_memory_access_ptr, size_t null_page_count) {
+  DynarmicWrapper(void *direct_memory_access_ptr, size_t null_page_count,
+                  size_t guest_page_count) {
     Dynarmic::A32::UserConfig user_config;
     user_config.callbacks = &env;
     user_config.coprocessors[15] = std::make_shared<ArmDynarmicCP15>();
     mon = std::make_unique<Dynarmic::ExclusiveMonitor>(1);
     user_config.global_monitor = mon.get();
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    user_config.code_cache_size = 64 * 1024 * 1024;
+#endif
     // TODO: only do this in debug builds? it's probably expensive
     user_config.check_halt_on_memory_access = true;
+    page_table.fill(nullptr);
     if (direct_memory_access_ptr) {
-      // Allow fast accesses to all pages other than the null page, which will
-      // fall back to a memory callback, which will then abort execution.
-      // TODO: Eventually we should use dynarmic's true fastmem mode, but that
-      // requires using mmap/mprotect/etc on the host OS so we can still catch
-      // null pointer accesses.
-      page_table.fill((std::uint8_t *)direct_memory_access_ptr);
+      // Allow fast accesses to mapped guest pages other than the null pages and
+      // any unmapped upper region (e.g. 1.5 GiB guest space on iOS), which fall
+      // back to memory callbacks.
       // Note that the null page size is also defined in src/mem.rs.
       static_assert(1 << Dynarmic::A32::UserConfig::PAGE_BITS == 0x1000);
 
-      if (null_page_count > page_table.size()) {
-        printf("Too many null pages, %zu requested but maximum is %zu.",
-               null_page_count, page_table.size());
+      if (guest_page_count > page_table.size()) {
+        printf("Too many guest pages, %zu requested but maximum is %zu.",
+               guest_page_count, page_table.size());
         abort();
       }
-      for (size_t i = 0; i < null_page_count; i++) {
-        page_table[i] = nullptr;
+      if (null_page_count > guest_page_count) {
+        printf("Too many null pages, %zu requested but guest has %zu.",
+               null_page_count, guest_page_count);
+        abort();
+      }
+      for (size_t i = null_page_count; i < guest_page_count; i++) {
+        page_table[i] = (std::uint8_t *)direct_memory_access_ptr;
       }
       user_config.page_table = &page_table;
       user_config.absolute_offset_page_table = true;
@@ -314,8 +324,10 @@ public:
 extern "C" {
 
 DynarmicWrapper *touchHLE_DynarmicWrapper_new(void *direct_memory_access_ptr,
-                                              size_t null_page_count) {
-  return new DynarmicWrapper(direct_memory_access_ptr, null_page_count);
+                                              size_t null_page_count,
+                                              size_t guest_page_count) {
+  return new DynarmicWrapper(direct_memory_access_ptr, null_page_count,
+                             guest_page_count);
 }
 void touchHLE_DynarmicWrapper_delete(DynarmicWrapper *cpu) { delete cpu; }
 

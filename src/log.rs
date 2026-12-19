@@ -15,7 +15,9 @@ use std::sync::LazyLock;
 /// who don't have access to ADB, so we also write to a log file.
 pub fn get_log_file() -> &'static File {
     static LOG_FILE: LazyLock<File> = LazyLock::new(|| {
-        File::create(crate::paths::user_data_base_path().join("touchHLE_log.txt")).unwrap()
+        let base = crate::paths::user_data_base_path();
+        let _ = std::fs::create_dir_all(&base);
+        File::create(base.join("touchHLE_log.txt")).unwrap()
     });
 
     &LOG_FILE
@@ -71,11 +73,11 @@ macro_rules! echo {
         {
             let formatted_str = format!($($arg)+);
 
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             {
                 sdl2::log::log(&formatted_str);
             }
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             eprintln!("{}", formatted_str);
 
             use std::io::Write;
@@ -86,11 +88,11 @@ macro_rules! echo {
     };
     () => {
         {
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             {
                 sdl2::log::log("");
             }
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             eprintln!("");
 
             use std::io::Write;

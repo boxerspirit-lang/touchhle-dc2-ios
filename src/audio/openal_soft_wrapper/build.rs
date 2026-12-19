@@ -35,7 +35,7 @@ fn main() {
         // Prevent any out dir re-use for Android. For some reason, this causes
         // weird linker errors when cross-compiling on macOS.
         let out_dir = Path::new(&env::var("OUT_DIR").unwrap()).join(&os);
-        if os.eq_ignore_ascii_case("android") {
+        if os.eq_ignore_ascii_case("android") || os.eq_ignore_ascii_case("ios") {
             let _ = std::fs::remove_dir_all(&out_dir);
         }
         build.out_dir(out_dir);
@@ -47,6 +47,16 @@ fn main() {
         build.define("ALSOFT_UTILS", "OFF");
         build.define("ALSOFT_NO_CONFIG_UTIL", "ON");
         build.define("ALSOFT_EXAMPLES", "OFF");
+
+        if os.eq_ignore_ascii_case("ios") {
+            build.define("CMAKE_SYSTEM_NAME", "iOS");
+            build.define("CMAKE_OSX_ARCHITECTURES", "arm64");
+            build.define("CMAKE_OSX_DEPLOYMENT_TARGET", "14.0");
+            build.define("CMAKE_OSX_SYSROOT", "iphoneos");
+            build.define("CMAKE_TRY_COMPILE_TARGET_TYPE", "STATIC_LIBRARY");
+            build.define("CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED", "NO");
+            build.define("ALSOFT_BACKEND_COREAUDIO", "ON");
+        }
 
         let openal_soft_out = build.build();
 
@@ -66,6 +76,13 @@ fn main() {
             link_framework("AudioToolbox");
             link_framework("CoreAudio");
             link_framework("CoreFoundation");
+        }
+        if os.eq_ignore_ascii_case("ios") {
+            link_framework("AudioToolbox");
+            link_framework("CoreAudio");
+            link_framework("CoreFoundation");
+            link_framework("AVFoundation");
+            println!("cargo:rustc-link-lib=c++");
         }
     }
 

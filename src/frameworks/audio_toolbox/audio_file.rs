@@ -192,19 +192,20 @@ pub fn AudioFileOpenWithCallbacks(
             "AudioFileOpenWithCallbacks() failed read, returning {}",
             fourcc(&status.to_le_bytes())
         );
-
+        env.mem.free(data_ptr.cast());
+        env.mem.free(bytes_read_ptr.cast());
         return status;
     }
 
+    let bytes_read = env.mem.read(bytes_read_ptr);
     assert!(
-        env.mem.read(bytes_read_ptr) == size,
+        bytes_read == size,
         "Bytes read != size for AudioFileOpenWithCallbacks(), likely bad!"
     );
 
-    let data_vec = env
-        .mem
-        .bytes_at(data_ptr, env.mem.read(bytes_read_ptr))
-        .to_vec();
+    let data_vec = env.mem.bytes_at(data_ptr, bytes_read).to_vec();
+    env.mem.free(data_ptr.cast());
+    env.mem.free(bytes_read_ptr.cast());
 
     let Ok(guest_audio_file) = guest_audio_file_read_from_vec(env, data_vec) else {
         log!("Warning: AudioFileOpenWithCallbacks() failed parse");

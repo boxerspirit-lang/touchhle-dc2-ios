@@ -62,9 +62,9 @@ use std::path::PathBuf;
 
 pub use touchHLE_version::*;
 
-/// This is the true entry point on Android (SDLActivity calls it after
-/// initialization). On other platforms the true entry point is in src/bin.rs.
-#[cfg(target_os = "android")]
+/// This is the true entry point on Android and iOS (SDL2 UIKit/SDLActivity calls
+/// it after initialization). On other platforms the true entry point is in src/bin.rs.
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[no_mangle]
 pub extern "C" fn SDL_main(
     _argc: std::ffi::c_int,

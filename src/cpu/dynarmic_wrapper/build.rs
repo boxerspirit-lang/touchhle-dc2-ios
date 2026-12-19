@@ -54,17 +54,30 @@ fn main() {
     // (or whether the target platform was detected correctly…)
     if boost_path.is_dir() {
         build.define("Boost_INCLUDE_DIR", boost_path);
+    } else if let Ok(boost_root) = env::var("BOOST_ROOT") {
+        build.define("Boost_INCLUDE_DIR", boost_root);
     }
     // Prevent CMake from using macOS-only linker commands when cross-compiling
-    // for Android.
+    // for Android or iOS.
     // https://stackoverflow.com/questions/69697715/cross-compiling-c-program-for-android-on-mac-failed-using-ndks-clang
     if os.eq_ignore_ascii_case("android") {
         build.define("CMAKE_SYSTEM_NAME", "Android");
         build.define("CMAKE_SYSTEM_VERSION", "21");
         build.define("ANDROID", "ON");
+    } else if os.eq_ignore_ascii_case("ios") {
+        build.define("CMAKE_SYSTEM_NAME", "iOS");
+        build.define("CMAKE_OSX_ARCHITECTURES", "arm64");
+        build.define("CMAKE_OSX_DEPLOYMENT_TARGET", "14.0");
+        build.define("CMAKE_OSX_SYSROOT", "iphoneos");
+        build.define("CMAKE_TRY_COMPILE_TARGET_TYPE", "STATIC_LIBRARY");
+        build.define("CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED", "NO");
     }
     // dynarmic can't be dynamically linked
     let dynarmic_out = build.build();
+
+    if os.eq_ignore_ascii_case("ios") {
+        println!("cargo:rustc-link-lib=c++");
+    }
 
     if os.eq_ignore_ascii_case("android") {
         // Work around weird issue with the NDK where there are missing

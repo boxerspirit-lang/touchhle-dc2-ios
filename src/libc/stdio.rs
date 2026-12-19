@@ -495,7 +495,7 @@ fn ferror(env: &mut Environment, file_ptr: MutPtr<FILE>) -> i32 {
 
     _touchHLE_check_file_object_lock(env, file_ptr);
 
-    log!("TODO: ferror() support.");
+    log_once!("TODO: ferror() support.");
     0
 }
 

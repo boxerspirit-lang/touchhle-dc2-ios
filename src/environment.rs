@@ -529,7 +529,7 @@ impl Environment {
                     // While properly behaving apps should be fine, some app
                     // will try to poke the top of the stack, so we'll give
                     // it some room.
-                    env.cpu.regs_mut()[Cpu::SP] = 0xFFFFF000;
+                    env.cpu.regs_mut()[Cpu::SP] = (mem::GUEST_MEMORY_SIZE as u64 - 0x1000) as u32;
 
                     // Call `+load` method on classes where it's defined.
                     // TODO: `+load` methods from our image should take priority
@@ -659,7 +659,7 @@ impl Environment {
             return_value: None,
             guest_context: None,
             host_context: Some(main_thread_init_routine),
-            stack: Some(mem::Mem::MAIN_THREAD_STACK_LOW_END..=0u32.wrapping_sub(1)),
+            stack: Some(mem::Mem::MAIN_THREAD_STACK_LOW_END..=mem::GUEST_MEMORY_LAST_ADDR),
             framework_state: Default::default(),
         };
 
@@ -791,7 +791,7 @@ impl Environment {
             return_value: None,
             guest_context: None,
             host_context: None,
-            stack: Some(mem::Mem::MAIN_THREAD_STACK_LOW_END..=0u32.wrapping_sub(1)),
+            stack: Some(mem::Mem::MAIN_THREAD_STACK_LOW_END..=mem::GUEST_MEMORY_LAST_ADDR),
             framework_state: Default::default(),
         };
 

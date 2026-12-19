@@ -35,6 +35,7 @@ pub enum Button {
 #[derive(Clone)]
 pub struct Options {
     pub fullscreen: bool,
+    pub window_size: Option<(u32, u32)>,
     pub device_family: Option<DeviceFamily>,
     pub initial_orientation: DeviceOrientation,
     pub scale_hack: NonZeroU32,
@@ -68,6 +69,7 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             fullscreen: false,
+            window_size: None,
             device_family: None,
             initial_orientation: DeviceOrientation::Portrait,
             scale_hack: NonZeroU32::new(1).unwrap(),
@@ -116,6 +118,21 @@ impl Options {
 
         if arg == "--fullscreen" {
             self.fullscreen = true;
+        } else if let Some(value) = arg.strip_prefix("--window-size=") {
+            let mut parts = value.split(|c| c == 'x' || c == 'X' || c == ',');
+            let (Some(w_str), Some(h_str), None) = (parts.next(), parts.next(), parts.next()) else {
+                return Err("--window-size= must be formatted as WxH (e.g. 1280x720)".to_string());
+            };
+            let w: u32 = w_str
+                .parse()
+                .map_err(|_| "Invalid width for --window-size=".to_string())?;
+            let h: u32 = h_str
+                .parse()
+                .map_err(|_| "Invalid height for --window-size=".to_string())?;
+            if !(160..=16384).contains(&w) || !(160..=16384).contains(&h) {
+                return Err("--window-size= width and height must be between 160 and 16384".to_string());
+            }
+            self.window_size = Some((w, h));
         } else if arg == "--upside-down" {
             self.initial_orientation = DeviceOrientation::PortraitUpsideDown;
         } else if arg == "--landscape-left" {

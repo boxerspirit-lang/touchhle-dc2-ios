@@ -163,8 +163,15 @@ impl Cpu {
             .map_or(std::ptr::null_mut(), |mem| unsafe {
                 mem.direct_memory_access_ptr()
             });
-        let dynarmic_wrapper =
-            unsafe { touchHLE_DynarmicWrapper_new(direct_memory_access_ptr, null_page_count) };
+        let guest_page_count: usize =
+            crate::mem::GUEST_MEMORY_SIZE / (crate::mem::PAGE_SIZE as usize);
+        let dynarmic_wrapper = unsafe {
+            touchHLE_DynarmicWrapper_new(
+                direct_memory_access_ptr,
+                null_page_count,
+                guest_page_count,
+            )
+        };
         Cpu {
             dynarmic_wrapper,
             direct_memory_access_ptr,

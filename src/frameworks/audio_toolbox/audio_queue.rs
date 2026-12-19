@@ -128,6 +128,7 @@ const kAudioQueueErr_InvalidPropertySize: OSStatus = -66683;
 const kAudioQueueErr_CannotStart: OSStatus = -66681;
 const kAudioQueueErr_InvalidDevice: OSStatus = -66680;
 const kAudioQueueErr_BufferInQueue: OSStatus = -66679;
+const kAudioQueueErr_InvalidOfflineMode: OSStatus = -66670;
 
 pub fn AudioQueueNewOutput(
     env: &mut Environment,
@@ -1144,8 +1145,42 @@ pub fn AudioQueueDispose(
     0 // success
 }
 
+fn AudioQueueSetOfflineRenderFormat(
+    _env: &mut Environment,
+    in_aq: AudioQueueRef,
+    in_format: ConstPtr<AudioStreamBasicDescription>,
+    in_layout: ConstVoidPtr,
+) -> OSStatus {
+    log!(
+        "TODO: AudioQueueSetOfflineRenderFormat({:?}, {:?}, {:?}) -> kAudioQueueErr_InvalidOfflineMode",
+        in_aq,
+        in_format,
+        in_layout
+    );
+    kAudioQueueErr_InvalidOfflineMode
+}
+
+fn AudioQueueOfflineRender(
+    _env: &mut Environment,
+    in_aq: AudioQueueRef,
+    in_timestamp: ConstVoidPtr,
+    io_buffer: AudioQueueBufferRef,
+    in_number_frames: u32,
+) -> OSStatus {
+    log!(
+        "TODO: AudioQueueOfflineRender({:?}, {:?}, {:?}, {}) -> kAudioQueueErr_InvalidOfflineMode",
+        in_aq,
+        in_timestamp,
+        io_buffer,
+        in_number_frames
+    );
+    kAudioQueueErr_InvalidOfflineMode
+}
+
 pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(AudioQueueNewOutput(_, _, _, _, _, _, _)),
+    export_c_func!(AudioQueueSetOfflineRenderFormat(_, _, _)),
+    export_c_func!(AudioQueueOfflineRender(_, _, _, _)),
     export_c_func!(AudioQueueGetParameter(_, _, _)),
     export_c_func!(AudioQueueSetParameter(_, _, _)),
     export_c_func!(AudioQueueAllocateBufferWithPacketDescriptions(_, _, _, _)),

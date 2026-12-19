@@ -207,7 +207,14 @@ unsafe impl<T, const MUT: bool> SafeRead for Ptr<T, MUT> {}
 pub trait SafeWrite: Sized {}
 impl<T: SafeRead> SafeWrite for T {}
 
-type Bytes = [u8; 1 << 32];
+#[cfg(target_os = "ios")]
+pub const GUEST_MEMORY_SIZE: usize = 0x6000_0000;
+#[cfg(not(target_os = "ios"))]
+pub const GUEST_MEMORY_SIZE: usize = 1usize << 32;
+
+pub const GUEST_MEMORY_LAST_ADDR: VAddr = (GUEST_MEMORY_SIZE as u64 - 1) as VAddr;
+
+type Bytes = [u8; GUEST_MEMORY_SIZE];
 
 pub const PAGE_SIZE: GuestUSize = 4096;
 pub const PAGE_SIZE_ALIGN_MASK: GuestUSize = 0xfff;
@@ -272,7 +279,8 @@ impl Mem {
     ///
     /// We are arbitrarily putting the stack at the top of the virtual address
     /// space (see also: stack.rs), I have no idea if this matches iPhone OS.
-    pub const MAIN_THREAD_STACK_LOW_END: VAddr = 0u32.wrapping_sub(Self::MAIN_THREAD_STACK_SIZE);
+    pub const MAIN_THREAD_STACK_LOW_END: VAddr =
+        (GUEST_MEMORY_SIZE as u64 - Self::MAIN_THREAD_STACK_SIZE as u64) as VAddr;
 
     /// iPhone OS secondary thread stack size.
     pub const SECONDARY_THREAD_DEFAULT_STACK_SIZE: GuestUSize = 512 * 1024;

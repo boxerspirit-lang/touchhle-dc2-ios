@@ -1,0 +1,94 @@
+name: Build touchHLE iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main", "ios-dc2" ]
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Install Rust iOS target and Boost headers
+        run: |
+          rustup target add aarch64-apple-ios
+          brew install boost cmake ninja
+
+      - name: Build libtouchHLE.a for aarch64-apple-ios
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "14.0"
+          BOOST_ROOT: /opt/homebrew/opt/boost/include
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+        run: |
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export CC_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang)"
+          export CXX_aarch64_apple_ios="$(xcrun --sdk iphoneos -f clang++)"
+          export AR_aarch64_apple_ios="$(xcrun --sdk iphoneos -f ar)"
+          export CFLAGS_aarch64_apple_ios="-arch arm64 -isysroot $SDK_PATH -miphoneos-version-min=14.0"
+          export CXXFLAGS_aarch64_apple_ios="-arch arm64 -isysroot $SDK_PATH -miphoneos-version-min=14.0"
+
+          if [ ! -d vendor/boost ] && [ -d /opt/homebrew/opt/boost/include/boost ]; then
+            ln -s /opt/homebrew/opt/boost/include vendor/boost
+          fi
+
+          cargo rustc --release --target aarch64-apple-ios --lib -- --crate-type=staticlib
+
+      - name: Link touchHLE.app and package touchHLE_iOS.ipa
+        run: |
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          CC="$(xcrun --sdk iphoneos -f clang)"
+
+          mkdir -p build_ios/Payload/touchHLE.app
+
+          EXTRA_LIBS=""
+          if ! nm -gU target/aarch64-apple-ios/release/libtouchHLE.a 2>/dev/null | grep -q '_SDL_UIKitRunApp'; then
+            for lib in $(find target/aarch64-apple-ios/release/build -name '*.a' ! -name '*SDL2main*' \( -name '*SDL2*' -o -name '*openal*' -o -name '*dynarmic*' -o -name '*fmt*' -o -name '*mcl*' \)); do
+              EXTRA_LIBS="$EXTRA_LIBS $lib"
+            done
+          fi
+
+          "$CC" -arch arm64 -isysroot "$SDK_PATH" -miphoneos-version-min=14.0 \
+            -I vendor/SDL/include \
+            ios/main_ios.c \
+            target/aarch64-apple-ios/release/libtouchHLE.a \
+            $EXTRA_LIBS \
+            -lc++ -liconv -lz \
+            -framework UIKit \
+            -framework Foundation \
+            -framework OpenGLES \
+            -framework CoreGraphics \
+            -framework QuartzCore \
+            -framework CoreMotion \
+            -framework GameController \
+            -framework AudioToolbox \
+            -framework CoreAudio \
+            -framework AVFoundation \
+            -framework Metal \
+            -framework CoreHaptics \
+            -framework CoreBluetooth \
+            -framework Security \
+            -framework CoreFoundation \
+            -o build_ios/Payload/touchHLE.app/touchHLE
+
+          cp ios/Info.plist build_ios/Payload/touchHLE.app/Info.plist
+          printf "APPL????" > build_ios/Payload/touchHLE.app/PkgInfo
+
+          cp -R touchHLE_dylibs build_ios/Payload/touchHLE.app/
+          cp -R touchHLE_fonts build_ios/Payload/touchHLE.app/
+          cp touchHLE_default_options.txt build_ios/Payload/touchHLE.app/
+          cp touchHLE_options.txt build_ios/Payload/touchHLE.app/
+
+          cd build_ios
+          zip -qry ../touchHLE_iOS.ipa Payload
+
+      - name: Upload unsigned touchHLE_iOS.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: touchHLE_iOS
+          path: touchHLE_iOS.ipa

@@ -67,8 +67,18 @@ impl ResourceFile {
             #[cfg(target_os = "android")]
             file: sdl2::rwops::RWops::from_file(path, "r")?,
 
+            // On iOS, resources are bundled directly inside the .app bundle.
+            #[cfg(target_os = "ios")]
+            file: {
+                let base_path = PathBuf::from(
+                    sdl2::filesystem::base_path().unwrap_or_else(|_| ".".to_string()),
+                );
+                let path = base_path.join(path);
+                std::fs::File::open(path).map_err(|e| e.to_string())?
+            },
+
             // On other OSes, resources are accessed as ordinary files.
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             file: {
                 let base_path = get_macos_bundled_resources_path();
                 // When not in a bundle, look in the current directory.
@@ -134,7 +144,17 @@ pub fn user_data_base_path() -> Cow<'static, Path> {
         }
         Cow::from(Path::new(std::ffi::CStr::from_ptr(path).to_str().unwrap()))
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    {
+        let dir = std::env::var_os("HOME")
+            .map(|h| PathBuf::from(h).join("Documents"))
+            .unwrap_or_else(|| {
+                PathBuf::from(sdl2::filesystem::pref_path("org.touchhle", "touchHLE").unwrap())
+            });
+        let _ = std::fs::create_dir_all(&dir);
+        return Cow::from(dir);
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         // When touchHLE is run from a .app bundle on macOS, the user might not
         // be able to control the current directory, so user data needs to go in
@@ -182,7 +202,10 @@ pub fn url_for_opening_user_data_dir() -> Result<String, String> {
 /// doesn't exist, and populate it with templates or README files. (On other
 /// platforms these are simply bundled with touchHLE in a ZIP file.)
 pub fn prepopulate_user_data_dir() {
-    if std::env::consts::OS != "android" && std::env::consts::OS != "macos" {
+    if std::env::consts::OS != "android"
+        && std::env::consts::OS != "macos"
+        && std::env::consts::OS != "ios"
+    {
         return;
     }
     let base_path = user_data_base_path();
